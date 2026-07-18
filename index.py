@@ -10,6 +10,9 @@ from dotenv import load_dotenv
 from tempfile import NamedTemporaryFile
 from landingai_ade import LandingAIADE
 
+import rag
+from parsing import parse_document
+
 load_dotenv(override=True)
 
 # Configure logging
@@ -37,9 +40,26 @@ app.add_middleware(
 class ChatRequest(BaseModel):
     message: str
     document_content: str | None = None
+    top_k: int = 5
+
+class Source(BaseModel):
+    source: str
+    heading: str | None = None
+    score: float
 
 class ChatResponse(BaseModel):
     response: str
+    sources: list[Source] = []
+
+class SearchResult(BaseModel):
+    source: str
+    heading: str | None = None
+    score: float
+    text: str
+
+class SearchResponse(BaseModel):
+    query: str
+    results: list[SearchResult]
 
 class UploadResponse(BaseModel):
     content: str
@@ -160,24 +180,23 @@ async def upload_file(file: UploadFile):
                 detail=f"Failed to initialize document parser: {str(e)}"
             )
         
-        # Debug: Parse document
+        # Debug: Parse document (splits PDFs over the 100-page ADE limit)
         logger.debug(f"Parsing document from path: {temp_file_path}")
         try:
-            response = client.parse(document=Path(temp_file_path))
+            markdown_content = parse_document(client, Path(temp_file_path))
             logger.debug("Document parsed successfully")
-            logger.debug(f"Response type: {type(response)}")
-            logger.debug(f"Response has markdown attribute: {hasattr(response, 'markdown')}")
-            
-            if not hasattr(response, 'markdown'):
-                logger.error(f"Response object missing 'markdown' attribute. Available attributes: {dir(response)}")
+
+            if not markdown_content:
+                logger.error("Parser returned no markdown content")
                 raise HTTPException(
                     status_code=500,
-                    detail="Parser response missing expected 'markdown' attribute"
+                    detail="Parser returned no markdown content"
                 )
-            
-            markdown_content = response.markdown
-            logger.debug(f"Markdown content length: {len(markdown_content) if markdown_content else 0}")
-            
+
+            logger.debug(f"Markdown content length: {len(markdown_content)}")
+
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Failed to parse document: {str(e)}")
             logger.error(traceback.format_exc())
@@ -235,26 +254,67 @@ async def chat(request: ChatRequest):
         logger.debug(f"Document content length in request: {len(request.document_content) if request.document_content else 0}")
         logger.debug(f"Stored documents available: {list(uploaded_documents.keys())}")
         
-        # Use document_content from request if provided, otherwise fall back to stored document
+        # Resolve the context in priority order:
+        #   1. Explicit document_content in the request (single-doc / ad-hoc flow)
+        #   2. Retrieval over the offline-built corpus index (the RAG path)
+        #   3. The last ad-hoc uploaded document (legacy fallback)
         document_content = request.document_content
-        
-        if not document_content and 'default' in uploaded_documents:
-            document_content = uploaded_documents['default']
-            logger.debug(f"Using stored document content (length: {len(document_content) if document_content else 0})")
-        elif not document_content:
-            logger.warning("No document content provided in request and no stored document found")
-        else:
+        sources: list[Source] = []
+
+        if document_content:
             logger.debug("Using document content from request")
-        
+        else:
+            try:
+                chunks = rag.get_corpus().retrieve(request.message, k=request.top_k)
+                document_content = rag.build_context(chunks)
+                sources = [
+                    Source(source=c["source"], heading=c.get("heading") or None, score=c["score"])
+                    for c in chunks
+                ]
+                logger.debug("Retrieved %d chunk(s) from corpus index", len(chunks))
+            except FileNotFoundError:
+                logger.warning("No corpus index found; falling back to stored document")
+                document_content = uploaded_documents.get('default')
+
+        if not document_content:
+            logger.warning("No context available for this query")
+
         response = generate_chat_response(
             message=request.message,
             document_content=document_content
         )
-        return ChatResponse(response=response)
+        return ChatResponse(response=response, sources=sources)
     except Exception as e:
         logger.error(f"Error in chat route: {str(e)}")
         logger.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Error generating response: {str(e)}")
+
+@app.get("/search", response_model=SearchResponse)
+async def search(q: str, top_k: int = 5):
+    """Debug endpoint: return the raw retrieved chunks for a query, no generation.
+
+    Useful for eyeballing retrieval quality independently of the LLM. Gated
+    behind ENABLE_DEBUG_ENDPOINTS since it returns full chunk text unauthenticated.
+    """
+    if os.getenv("ENABLE_DEBUG_ENDPOINTS", "").lower() not in ("1", "true", "yes"):
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        chunks = rag.get_corpus().retrieve(q, k=top_k)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail="No corpus index found. Run offline/build_index.py first.",
+        )
+    results = [
+        SearchResult(
+            source=c["source"],
+            heading=c.get("heading") or None,
+            score=c["score"],
+            text=c["text"],
+        )
+        for c in chunks
+    ]
+    return SearchResponse(query=q, results=results)
 
 @app.get("/health")
 async def health():

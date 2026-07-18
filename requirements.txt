@@ -4,3 +4,5 @@ httpx
 python-multipart
 python-dotenv
 landingai-ade
+numpy
+pypdf
