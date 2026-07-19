@@ -8,6 +8,7 @@ import traceback
 from pathlib import Path
 from dotenv import load_dotenv
 from tempfile import NamedTemporaryFile
+from openai import OpenAI
 from landingai_ade import LandingAIADE
 
 import rag
@@ -70,11 +71,11 @@ def generate_chat_response(message: str, document_content: str | None) -> str:
     Generate a chat response using AI.
     This function can be extended to use any AI provider.
     """
-    import httpx
-    
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
     # Build the prompt
-    system_prompt = """You are a helpful medical document assistant. 
-    You help users understand and analyze medical documents.
+    system_prompt = """You are a helpful SEC filings document assistant. 
+    You help users understand and analyze SEC filings documents.
     Be accurate, helpful, and professional in your responses.
     If you don't have access to a document, let the user know they should upload one first."""
     
@@ -85,39 +86,30 @@ def generate_chat_response(message: str, document_content: str | None) -> str:
     
     full_prompt = f"{system_prompt}{context}\n\nUser Question: {message}"
     
-    # Use AI Gateway (Vercel's default)
-    api_key = os.getenv("API_KEY")
-    
-    if not api_key:
-        # Return a helpful response without AI
-        if document_content:
-            return f"I've received your document and your question: '{message}'. To enable AI-powered responses, please configure your OPENAI_API_KEY environment variable. In the meantime, I can confirm that your document has been successfully uploaded and contains {len(document_content)} characters."
-        else:
-            return f"I received your question: '{message}'. Please upload a document first so I can help you analyze it. Also, configure your OPENAI_API_KEY for AI-powered responses."
-    
     try:
-        with httpx.Client(timeout=30.0) as client:
-            response = client.post(
-                os.getenv("OPENAI_BASE_URL"),
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
+        response = client.responses.create(
+            model=os.getenv("OPENAI_MODEL"),
+            input=[full_prompt],
+            text={
+                "format": {
+                    "type": "text"
                 },
-                json={
-                    "model": os.getenv("OPENAI_MODEL"),
-                    "messages": [
-                        {"role": "system", "content": full_prompt},
-                        {"role": "user", "content": f"Document: {document_content[:8000] if document_content else 'No document uploaded'}\n\nQuestion: {message}"}
-                    ],
-                    "temperature": 0.7,
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
-            return data["choices"][0]["message"]["content"]
+                "verbosity": "medium"
+            },
+            reasoning={
+                "effort": "medium"
+            },
+            store=True,
+            include=[
+                "reasoning.encrypted_content",
+                "web_search_call.action.sources"
+            ]
+        )
+        return response["choices"][0]["message"]["content"]
     except Exception as e:
         return f"I encountered an error while processing your request: {str(e)}. Please try again."
 
+#====================================================================
 @app.post("/upload", response_model=UploadResponse)
 async def upload_file(file: UploadFile):
     """
@@ -237,7 +229,7 @@ async def upload_file(file: UploadFile):
             except Exception as e:
                 logger.warning(f"Failed to delete temporary file {temp_file_path}: {str(e)}")
 
-
+#====================================================================
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     """
@@ -289,6 +281,7 @@ async def chat(request: ChatRequest):
         logger.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Error generating response: {str(e)}")
 
+#====================================================================
 @app.get("/search", response_model=SearchResponse)
 async def search(q: str, top_k: int = 5):
     """Debug endpoint: return the raw retrieved chunks for a query, no generation.
@@ -316,6 +309,7 @@ async def search(q: str, top_k: int = 5):
     ]
     return SearchResponse(query=q, results=results)
 
+#====================================================================
 @app.get("/health")
 async def health():
     return {"status": "healthy", "service": "FastAPI Backend"}
@@ -323,3 +317,4 @@ async def health():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
