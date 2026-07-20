@@ -6,3 +6,5 @@ python-dotenv
 landingai-ade
 numpy
 pypdf
+anthropic
+markdownify

@@ -13,6 +13,8 @@ from landingai_ade import LandingAIADE
 
 import rag
 from parsing import parse_document
+import edgar
+import chat_agent
 
 load_dotenv(override=True)
 
@@ -310,6 +312,90 @@ async def search(q: str, top_k: int = 5):
     return SearchResponse(query=q, results=results)
 
 #====================================================================
+# ---------------------------------------------------------------------------
+# SEC filings: EDGAR lookup + grounded chat (Claude Opus 4.8)
+# ---------------------------------------------------------------------------
+
+class Selection(BaseModel):
+    cik: int
+    accession: str
+    primary_doc: str
+    title: str
+
+class Turn(BaseModel):
+    role: str  # "user" | "assistant"
+    content: str
+
+class AskRequest(BaseModel):
+    message: str
+    selections: list[Selection]
+    history: list[Turn] = []
+
+class AskResponse(BaseModel):
+    response: str
+    sources: list[dict]
+    usage: dict
+
+@app.get("/companies")
+async def companies(q: str, limit: int = 10):
+    """Search companies by ticker or name (SEC ticker map)."""
+    return edgar.search_companies(q, limit)
+
+@app.get("/filings")
+async def filings(
+    cik: int,
+    forms: str | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    limit: int = 100,
+):
+    """List a company's filings, optionally filtered by form type and year range."""
+    forms_list = [f.strip() for f in forms.split(",")] if forms else None
+    return edgar.list_filings(cik, forms_list, year_from, year_to, limit)
+
+@app.post("/ask", response_model=AskResponse)
+async def ask(request: AskRequest):
+    """Answer a question grounded in the selected filings, with citations."""
+    if not request.selections:
+        raise HTTPException(status_code=400, detail="Select at least one filing first.")
+
+    documents = []
+    for sel in request.selections:
+        try:
+            markdown = edgar.fetch_markdown(sel.cik, sel.accession, sel.primary_doc)
+        except Exception as e:
+            logger.error("Failed to fetch filing %s: %s", sel.accession, e)
+            raise HTTPException(status_code=502, detail=f"Failed to fetch filing {sel.title}: {e}")
+        documents.append({"title": sel.title, "markdown": markdown})
+
+    history = [t.model_dump() for t in request.history]
+
+    try:
+        n_tokens = chat_agent.count_tokens(request.message, documents, history)
+    except Exception as e:
+        logger.error("Claude token count failed: %s", e)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Claude request failed (check ANTHROPIC_API_KEY): {e}",
+        )
+
+    if n_tokens > chat_agent.MAX_CONTEXT_TOKENS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"Selected filings total ~{n_tokens:,} tokens, over the "
+                f"{chat_agent.MAX_CONTEXT_TOKENS:,} limit. Deselect some filings."
+            ),
+        )
+
+    try:
+        text, sources, usage = chat_agent.answer(request.message, documents, history)
+    except Exception as e:
+        logger.error("Claude answer failed: %s", e)
+        raise HTTPException(status_code=502, detail=f"Claude request failed: {e}")
+
+    return AskResponse(response=text, sources=sources, usage=usage)
+
 @app.get("/health")
 async def health():
     return {"status": "healthy", "service": "FastAPI Backend"}
