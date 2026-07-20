@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Markdown from "@/components/Markdown";
 
 export default function Chat({ selected, messages, loading, error, onSend }) {
   const [input, setInput] = useState("");
@@ -46,7 +47,11 @@ export default function Chat({ selected, messages, loading, error, onSend }) {
 
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
-            {m.content}
+            {m.role === "assistant" ? (
+              <Markdown>{m.content}</Markdown>
+            ) : (
+              m.content
+            )}
             {m.role === "assistant" && m.sources?.length > 0 && (
               <div className="cite-count">
                 {m.sources.length} citation{m.sources.length > 1 ? "s" : ""} →

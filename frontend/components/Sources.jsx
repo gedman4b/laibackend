@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Markdown from "@/components/Markdown";
 
 export default function Sources({ sources, usage }) {
   const [open, setOpen] = useState({});
@@ -32,7 +33,11 @@ export default function Sources({ sources, usage }) {
                 {s.document_title || `Document ${s.document_index}`}
               </span>
             </button>
-            {isOpen(i) && <div className="quote">{s.cited_text}</div>}
+            {isOpen(i) && (
+              <div className="quote">
+                <Markdown>{s.cited_text}</Markdown>
+              </div>
+            )}
           </div>
         ))}
 
