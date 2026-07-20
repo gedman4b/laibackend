@@ -124,8 +124,12 @@ def _clean_ixbrl(html: str) -> str:
         tag.decompose()
 
     # Explicitly hidden containers (that's where the machine facts live).
+    # Decomposing a parent also removes matched children still in this snapshot,
+    # leaving them with attrs=None — skip those to avoid a subscript error.
     for tag in soup.find_all(style=True):
-        if "display:none" in tag["style"].replace(" ", "").lower():
+        if tag.attrs is None:
+            continue
+        if "display:none" in tag.get("style", "").replace(" ", "").lower():
             tag.decompose()
 
     # Remaining inline-XBRL tags wrap real, visible values — keep the text, drop the tag.
