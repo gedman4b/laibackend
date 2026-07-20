@@ -15,6 +15,7 @@ from pathlib import Path
 from functools import lru_cache
 
 import httpx
+from bs4 import BeautifulSoup, Comment, Declaration, Doctype, ProcessingInstruction
 from markdownify import markdownify as html_to_md
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,39 @@ def list_filings(
     return out
 
 
+def _clean_ixbrl(html: str) -> str:
+    """Strip inline-XBRL scaffolding so only the readable document survives.
+
+    EDGAR filings are iXBRL: the visible document is wrapped in tagging that,
+    converted naively, dumps an XML declaration, a header of contexts/units, and
+    thousands of hidden machine facts (FASB taxonomy URLs, etc.) at the top. We
+    drop that scaffolding while keeping the text of inline facts (e.g. the actual
+    dollar figures, which are wrapped in <ix:nonFraction>).
+    """
+    soup = BeautifulSoup(html, "html.parser")
+
+    # XML/doctype declarations and processing instructions (the "xml version" line).
+    for node in soup.find_all(
+        string=lambda t: isinstance(t, (Declaration, Doctype, ProcessingInstruction, Comment))
+    ):
+        node.extract()
+
+    # Non-visible scaffolding: the iXBRL header and hidden fact blocks.
+    for tag in soup.find_all(["ix:header", "ix:hidden", "script", "style", "head"]):
+        tag.decompose()
+
+    # Explicitly hidden containers (that's where the machine facts live).
+    for tag in soup.find_all(style=True):
+        if "display:none" in tag["style"].replace(" ", "").lower():
+            tag.decompose()
+
+    # Remaining inline-XBRL tags wrap real, visible values — keep the text, drop the tag.
+    for tag in soup.find_all(lambda t: t.name and t.name.startswith("ix:")):
+        tag.unwrap()
+
+    return str(soup)
+
+
 def _nodash(accession: str) -> str:
     return accession.replace("-", "")
 
@@ -122,6 +156,7 @@ def fetch_markdown(cik: int, accession: str, primary_doc: str) -> str:
         r.raise_for_status()
         html = r.text
 
+    html = _clean_ixbrl(html)
     markdown = html_to_md(html, heading_style="ATX", strip=["script", "style"])
     markdown = re.sub(r"\n{3,}", "\n\n", markdown).strip()
     cache_file.write_text(markdown, encoding="utf-8")
