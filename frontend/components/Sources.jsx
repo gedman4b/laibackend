@@ -1,6 +1,13 @@
 "use client";
 
+import { useState } from "react";
+
 export default function Sources({ sources, usage }) {
+  const [open, setOpen] = useState({});
+
+  const isOpen = (i) => !!open[i]; // collapsed by default
+  const toggle = (i) => setOpen((prev) => ({ ...prev, [i]: !prev[i] }));
+
   return (
     <div className="panel right">
       <div className="panel-title">Sources &amp; raw values</div>
@@ -15,8 +22,17 @@ export default function Sources({ sources, usage }) {
       {sources &&
         sources.map((s, i) => (
           <div className="source" key={i}>
-            <div className="doc">{s.document_title || `Document ${s.document_index}`}</div>
-            <div className="quote">{s.cited_text}</div>
+            <button
+              className="source-header"
+              onClick={() => toggle(i)}
+              aria-expanded={isOpen(i)}
+            >
+              <span className={`chevron ${isOpen(i) ? "open" : ""}`}>▸</span>
+              <span className="doc">
+                {s.document_title || `Document ${s.document_index}`}
+              </span>
+            </button>
+            {isOpen(i) && <div className="quote">{s.cited_text}</div>}
           </div>
         ))}
 
