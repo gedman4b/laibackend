@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from openai import OpenAI
 from landingai_ade import LandingAIADE
 
-load_dotenv(override=True)
+load_dotenv()  # local dev convenience; must never override real platform env vars
 
 import rag
 from parsing import parse_document
