@@ -66,7 +66,7 @@ Wires everything together: defines the app, CORS middleware (origin from
 | `GET /filings?cik=&forms=&year_from=&year_to=` | List a company's filings → `edgar.list_filings` |
 | `POST /ask` | **The main flow.** Fetches the selected filings via `edgar.fetch_markdown`, checks the combined size with `chat_agent.count_tokens` against `MAX_CONTEXT_TOKENS`, then answers with `chat_agent.answer` (Claude, with citations) |
 | `POST /upload` | Legacy: upload a PDF/DOCX/image, parse it with LandingAI ADE via `parsing.parse_document`, store it in memory |
-| `POST /chat` | Legacy: chat over the uploaded document (or, if none was uploaded, over the RAG corpus index via `rag.py`); currently answers via the OpenAI Responses API |
+| `POST /chat` | Legacy: chat over the uploaded document (or, if none was uploaded, over the RAG corpus index via `rag.py`); answers via Claude (same `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL` as `/ask`) |
 | `GET /search` | Debug-only (gated behind `ENABLE_DEBUG_ENDPOINTS`): returns raw retrieved chunks from the RAG index with no LLM generation, for inspecting retrieval quality |
 | `GET /health`, `GET /` | Liveness check |
 
