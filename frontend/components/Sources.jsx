@@ -3,10 +3,10 @@
 import { useState } from "react";
 
 export default function Sources({ sources, usage }) {
-  const [collapsed, setCollapsed] = useState({});
+  const [open, setOpen] = useState({});
 
-  const isOpen = (i) => !collapsed[i]; // expanded by default
-  const toggle = (i) => setCollapsed((prev) => ({ ...prev, [i]: !prev[i] }));
+  const isOpen = (i) => !!open[i]; // collapsed by default
+  const toggle = (i) => setOpen((prev) => ({ ...prev, [i]: !prev[i] }));
 
   return (
     <div className="panel right">
