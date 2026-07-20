@@ -11,12 +11,12 @@ from tempfile import NamedTemporaryFile
 from openai import OpenAI
 from landingai_ade import LandingAIADE
 
+load_dotenv(override=True)
+
 import rag
 from parsing import parse_document
 import edgar
 import chat_agent
-
-load_dotenv(override=True)
 
 # Configure logging
 logging.basicConfig(
@@ -365,7 +365,10 @@ async def ask(request: AskRequest):
             markdown = edgar.fetch_markdown(sel.cik, sel.accession, sel.primary_doc)
         except Exception as e:
             logger.error("Failed to fetch filing %s: %s", sel.accession, e)
-            raise HTTPException(status_code=502, detail=f"Failed to fetch filing {sel.title}: {e}")
+            raise HTTPException(
+                status_code=502,
+                detail=f"Could not fetch filing {sel.title}. Our service is having system issues, please try again later.",
+            )
         documents.append({"title": sel.title, "markdown": markdown})
 
     history = [t.model_dump() for t in request.history]
@@ -376,7 +379,7 @@ async def ask(request: AskRequest):
         logger.error("Claude token count failed: %s", e)
         raise HTTPException(
             status_code=502,
-            detail=f"Claude request failed (check ANTHROPIC_API_KEY): {e}",
+            detail="Our service is having system issues, please try again later.",
         )
 
     if n_tokens > chat_agent.MAX_CONTEXT_TOKENS:
@@ -392,7 +395,10 @@ async def ask(request: AskRequest):
         text, sources, usage = chat_agent.answer(request.message, documents, history)
     except Exception as e:
         logger.error("Claude answer failed: %s", e)
-        raise HTTPException(status_code=502, detail=f"Claude request failed: {e}")
+        raise HTTPException(
+            status_code=502,
+            detail="Our service is having system issues, please try again later.",
+        )
 
     return AskResponse(response=text, sources=sources, usage=usage)
 
