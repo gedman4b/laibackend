@@ -63,7 +63,8 @@ input {
 
 .columns {
   display: grid;
-  grid-template-columns: 320px 1fr 340px;
+  /* Middle (chat) column always the widest: 2fr vs 1fr sides, with sane mins. */
+  grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr) minmax(230px, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -273,14 +274,32 @@ input {
 
 /* ---- Sources ---- */
 .source {
-  padding: 12px 16px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
-.source .doc {
+.source-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+}
+.source-header .chevron {
+  color: var(--muted);
+  font-size: 10px;
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+.source-header .chevron.open {
+  transform: rotate(90deg);
+}
+.source-header .doc {
   font-weight: 600;
   font-size: 12px;
   color: var(--accent);
-  margin-bottom: 5px;
 }
 .source .quote {
   font-size: 13px;
@@ -288,6 +307,7 @@ input {
   color: var(--text);
   border-left: 2px solid var(--border);
   padding-left: 10px;
+  margin-top: 8px;
 }
 
 .usage {
