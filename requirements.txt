@@ -1,6 +1,5 @@
 fastapi
 uvicorn
-openai
 python-multipart
 python-dotenv
 landingai-ade

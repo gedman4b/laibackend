@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from dotenv import load_dotenv
 from tempfile import NamedTemporaryFile
-from openai import OpenAI
+import anthropic
 from landingai_ade import LandingAIADE
 
 load_dotenv()  # local dev convenience; must never override real platform env vars
@@ -70,46 +70,33 @@ class UploadResponse(BaseModel):
 
 def generate_chat_response(message: str, document_content: str | None) -> str:
     """
-    Generate a chat response using AI.
-    This function can be extended to use any AI provider.
+    Generate a chat response using Claude.
     """
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    client = anthropic.Anthropic()
 
-    # Build the prompt
-    system_prompt = """You are a helpful SEC filings document assistant. 
-    You help users understand and analyze SEC filings documents.
-    Be accurate, helpful, and professional in your responses.
-    If you don't have access to a document, let the user know they should upload one first."""
-    
+    system_prompt = (
+        "You are a helpful SEC filings document assistant. "
+        "You help users understand and analyze SEC filings documents. "
+        "Be accurate, helpful, and professional in your responses. "
+        "If you don't have access to a document, let the user know they should upload one first."
+    )
+
     if document_content:
         context = f"\n\nDocument Content:\n{document_content}"
     else:
         context = "\n\nNo document has been uploaded yet."
-    
-    full_prompt = f"{system_prompt}{context}\n\nUser Question: {message}"
-    
+
     try:
-        response = client.responses.create(
-            model=os.getenv("OPENAI_MODEL"),
-            input=[full_prompt],
-            text={
-                "format": {
-                    "type": "text"
-                },
-                "verbosity": "medium"
-            },
-            reasoning={
-                "effort": "medium"
-            },
-            store=True,
-            include=[
-                "reasoning.encrypted_content",
-                "web_search_call.action.sources"
-            ]
+        response = client.messages.create(
+            model=os.getenv("ANTHROPIC_MODEL", "claude-opus-4-8"),
+            max_tokens=4096,
+            system=f"{system_prompt}{context}",
+            messages=[{"role": "user", "content": message}],
         )
-        return response["choices"][0]["message"]["content"]
+        return next((b.text for b in response.content if b.type == "text"), "")
     except Exception as e:
-        return f"I encountered an error while processing your request: {str(e)}. Please try again."
+        logger.error("Legacy /chat generation failed: %s", e)
+        return "Our service is having system issues, please try again later."
 
 #====================================================================
 @app.post("/upload", response_model=UploadResponse)
