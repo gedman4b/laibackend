@@ -1,0 +1,18 @@
+# Never upload secrets or local-only state to the deployment bundle.
+# vercel deploy does NOT reliably honor .gitignore, so this must be explicit.
+.env
+.env.*
+!.env.example
+
+.venv
+__pycache__
+*.py[oc]
+
+edgar_cache/
+index_data/
+markdown/
+
+.git
+.claude
+frontend
+.vscode
