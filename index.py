@@ -402,6 +402,7 @@ async def ask(request: AskRequest):
 
     return AskResponse(response=text, sources=sources, usage=usage)
 
+@app.get("/")
 @app.get("/health")
 async def health():
     return {"status": "healthy", "service": "FastAPI Backend"}
